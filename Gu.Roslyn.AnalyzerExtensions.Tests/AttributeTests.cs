@@ -28,7 +28,7 @@ namespace N
         var compilation = CSharpCompilation.Create("test", new[] { syntaxTree }, Settings.Default.MetadataReferences);
         var semanticModel = compilation.GetSemanticModel(syntaxTree);
         var type = new QualifiedType("System.ObsoleteAttribute");
-        Assert.AreEqual(true, Attribute.TryFind(classDeclaration.AttributeLists, type, semanticModel, CancellationToken.None, out var match));
-        Assert.AreEqual(attribute, $"[{match}]");
+        Assert.That(Attribute.TryFind(classDeclaration.AttributeLists, type, semanticModel, CancellationToken.None, out var match), Is.True);
+        Assert.That($"[{match}]", Is.EqualTo(attribute));
     }
 }
