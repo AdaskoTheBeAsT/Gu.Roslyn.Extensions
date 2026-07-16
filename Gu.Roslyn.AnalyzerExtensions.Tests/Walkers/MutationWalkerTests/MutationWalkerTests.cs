@@ -5,6 +5,7 @@ using System.Threading;
 using Gu.Roslyn.Asserts;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
 
 public static class WhenOne
 {

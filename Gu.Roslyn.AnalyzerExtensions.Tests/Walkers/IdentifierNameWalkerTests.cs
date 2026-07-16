@@ -6,6 +6,7 @@ using Gu.Roslyn.Asserts;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
 
 public static class IdentifierNameWalkerTests
 {

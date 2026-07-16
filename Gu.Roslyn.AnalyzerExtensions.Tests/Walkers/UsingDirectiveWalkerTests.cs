@@ -1,9 +1,10 @@
-namespace Gu.Roslyn.AnalyzerExtensions.Tests.Walkers;
+﻿namespace Gu.Roslyn.AnalyzerExtensions.Tests.Walkers;
 
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
 
 public static class UsingDirectiveWalkerTests
 {
