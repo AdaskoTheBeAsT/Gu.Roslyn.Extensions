@@ -9,7 +9,7 @@
 
   <PropertyGroup>
     <PackageId>AdaskoTheBeAsT.Gu.Roslyn.Extensions.Source</PackageId>
-    <Version>0.17.1.200</Version>
+    <Version>0.17.1.250</Version>
     <Authors>Johan Larsson</Authors>
     <Description>
       Helpers &amp; extensions for writing Roslyn analyzers and code fixes.
@@ -87,7 +87,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.6.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.9.0" />
   </ItemGroup>
 
   <ItemGroup>
