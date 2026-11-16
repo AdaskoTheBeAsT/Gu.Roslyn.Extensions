@@ -331,7 +331,7 @@ public static partial class SemanticModelExt
             return semanticModel;
         }
 
-        return Cache.GetOrAdd(expression.SyntaxTree, GetSemanticModel);
+        return Cache.GetOrAdd(semanticModel.Compilation, expression.SyntaxTree, GetSemanticModel);
 
         SemanticModel? GetSemanticModel(SyntaxTree syntaxTree)
         {

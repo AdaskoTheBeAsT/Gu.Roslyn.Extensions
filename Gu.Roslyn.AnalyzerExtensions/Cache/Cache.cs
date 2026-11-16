@@ -11,6 +11,16 @@ public static class Cache
 #pragma warning restore CA1724 // Type names should not match namespaces
 {
     /// <summary>
+    /// Get an item for a compilation from cache or create and add and return.
+    /// </summary>
+    /// <typeparam name="TValue">The value type.</typeparam>
+    /// <param name="compilation">The <see cref="Compilation"/> the value belongs to.</param>
+    /// <param name="key">The cache key.</param>
+    /// <param name="valueFactory">The factory for new items.</param>
+    /// <returns>The cached value.</returns>
+    internal static TValue GetOrAdd<TValue>(Compilation compilation, SyntaxTree key, Func<SyntaxTree, TValue> valueFactory) => SyntaxTreeCache<TValue>.GetOrAdd(compilation, key, valueFactory);
+
+    /// <summary>
     /// Get an item from cache or create and add and return.
     /// </summary>
     /// <typeparam name="TValue">The value type.</typeparam>

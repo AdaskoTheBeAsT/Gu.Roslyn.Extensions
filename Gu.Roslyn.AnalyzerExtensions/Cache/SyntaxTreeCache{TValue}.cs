@@ -3,6 +3,8 @@ namespace Gu.Roslyn.AnalyzerExtensions;
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 
@@ -10,7 +12,8 @@ using Microsoft.CodeAnalysis;
 /// <typeparam name="TValue">The value type.</typeparam>
 public static class SyntaxTreeCache<TValue>
 {
-    private static readonly ConcurrentDictionary<SyntaxTree, TValue> Inner = new();
+    private static readonly object Gate = new();
+    private static State? current;
 
     /// <summary>
     /// Start a cache transaction.
@@ -28,7 +31,10 @@ public static class SyntaxTreeCache<TValue>
     [Obsolete("Dispose the transaction returned by Begin() instead.")]
     public static void End()
     {
-        Inner.Clear();
+        lock (Gate)
+        {
+            current = null;
+        }
     }
 
     /// <summary>
@@ -49,12 +55,82 @@ public static class SyntaxTreeCache<TValue>
             throw new ArgumentNullException(nameof(valueFactory));
         }
 
-        if (Transaction.RefCount == 0)
+        State? state;
+        lock (Gate)
+        {
+            state = current;
+        }
+
+        if (state is null)
         {
             return valueFactory(key);
         }
 
-        return Inner.GetOrAdd(key, valueFactory);
+        return state.Values.GetOrAdd(key, valueFactory);
+    }
+
+    /// <summary>
+    /// Get an item for a compilation from cache or create and add and return.
+    /// </summary>
+    /// <param name="compilation">The <see cref="Compilation"/> the value belongs to.</param>
+    /// <param name="key">The cache key.</param>
+    /// <param name="valueFactory">The factory for new items.</param>
+    /// <returns>The cached value.</returns>
+    internal static TValue GetOrAdd(Compilation compilation, SyntaxTree key, Func<SyntaxTree, TValue> valueFactory)
+    {
+        if (compilation is null)
+        {
+            throw new ArgumentNullException(nameof(compilation));
+        }
+
+        if (key is null)
+        {
+            throw new ArgumentNullException(nameof(key));
+        }
+
+        if (valueFactory is null)
+        {
+            throw new ArgumentNullException(nameof(valueFactory));
+        }
+
+        CompilationState? compilationState;
+        lock (Gate)
+        {
+            if (current is null)
+            {
+                compilationState = null;
+            }
+            else if (!current.CompilationValues.TryGetValue(compilation, out compilationState))
+            {
+                compilationState = new CompilationState();
+                current.CompilationValues.Add(compilation, compilationState);
+            }
+        }
+
+        if (compilationState is null)
+        {
+            return valueFactory(key);
+        }
+
+        return compilationState.Values.GetOrAdd(key, valueFactory);
+    }
+
+    private sealed class State
+    {
+        internal ConcurrentDictionary<SyntaxTree, TValue> Values { get; } = new();
+
+        internal Dictionary<Compilation, CompilationState> CompilationValues { get; } = new(CompilationComparer.Default);
+
+        internal int RefCount { get; set; }
+
+        internal int GlobalRefCount { get; set; }
+    }
+
+    private sealed class CompilationState
+    {
+        internal ConcurrentDictionary<SyntaxTree, TValue> Values { get; } = new();
+
+        internal int RefCount { get; set; }
     }
 
     /// <summary>
@@ -62,11 +138,8 @@ public static class SyntaxTreeCache<TValue>
     /// </summary>
     private sealed class Transaction : IDisposable
     {
-#pragma warning disable SA1401 // Fields should be private
-        internal static int RefCount;
-#pragma warning restore SA1401 // Fields should be private
-        private readonly object gate = new();
-        private Compilation? compilation;
+        private readonly Compilation? compilation;
+        private State? state;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="Transaction"/> class.
@@ -75,7 +148,25 @@ public static class SyntaxTreeCache<TValue>
         internal Transaction(Compilation? compilation)
         {
             this.compilation = compilation;
-            _ = Interlocked.Increment(ref RefCount);
+            lock (Gate)
+            {
+                this.state = current ??= new State();
+                this.state.RefCount++;
+                if (compilation is null)
+                {
+                    this.state.GlobalRefCount++;
+                }
+                else
+                {
+                    if (!this.state.CompilationValues.TryGetValue(compilation, out var compilationState))
+                    {
+                        compilationState = new CompilationState();
+                        this.state.CompilationValues.Add(compilation, compilationState);
+                    }
+
+                    compilationState.RefCount++;
+                }
+            }
         }
 
         /// <summary>
@@ -97,37 +188,64 @@ public static class SyntaxTreeCache<TValue>
 
         private void Purge()
         {
-            if (this.compilation is null)
+            var state = Interlocked.Exchange(ref this.state, null);
+            if (state is null)
             {
-                if (RefCount == 0)
-                {
-                    Inner.Clear();
-                }
-
                 return;
             }
 
-            lock (this.gate)
+            lock (Gate)
             {
+                state.RefCount--;
                 if (this.compilation is null)
                 {
-                    return;
-                }
-
-                if (Interlocked.Decrement(ref RefCount) > 0)
-                {
-                    foreach (var tree in this.compilation.SyntaxTrees)
+                    state.GlobalRefCount--;
+                    if (state.GlobalRefCount == 0)
                     {
-                        Inner.TryRemove(tree, out _);
+                        var unused = new List<Compilation>();
+                        foreach (var pair in state.CompilationValues)
+                        {
+                            if (pair.Value.RefCount == 0)
+                            {
+                                unused.Add(pair.Key);
+                            }
+                        }
+
+                        foreach (var compilation in unused)
+                        {
+                            _ = state.CompilationValues.Remove(compilation);
+                        }
                     }
                 }
-                else
+                else if (state.CompilationValues.TryGetValue(this.compilation, out var compilationState))
                 {
-                    Inner.Clear();
+                    compilationState.RefCount--;
+                    if (compilationState.RefCount == 0 &&
+                        state.GlobalRefCount == 0)
+                    {
+                        _ = state.CompilationValues.Remove(this.compilation);
+                    }
                 }
 
-                this.compilation = null;
+                if (state.RefCount == 0 &&
+                    ReferenceEquals(current, state))
+                {
+                    current = null;
+                }
             }
         }
+    }
+
+    private sealed class CompilationComparer : IEqualityComparer<Compilation>
+    {
+        internal static readonly CompilationComparer Default = new();
+
+        private CompilationComparer()
+        {
+        }
+
+        public bool Equals(Compilation? x, Compilation? y) => ReferenceEquals(x, y);
+
+        public int GetHashCode(Compilation obj) => RuntimeHelpers.GetHashCode(obj);
     }
 }
